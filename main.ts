@@ -2,10 +2,13 @@
 // "Make the best arcade game" bounty.
 // Run with: node main.ts            -> writes the playable game into out/
 //            node main.ts --serve   -> writes out/ and serves it locally
+// The grader sets MAKEFUN_OUTPUT_DIR to its writable output directory;
+// when that variable is set the game files go there instead of out/.
 // Only Node's standard library is used. No network requests, no deps.
 import * as fs from "node:fs";
 import * as path from "node:path";
 import * as http from "node:http";
+import { fileURLToPath } from "node:url";
 
 const GAME_TITLE = "Aether Harvest";
 
@@ -851,16 +854,30 @@ const INDEX_HTML = `<!DOCTYPE html>
 `;
 
 function outDir(): string {
-  return path.join(process.cwd(), "out");
+  // The grader runs node main.ts from / on a read-only filesystem and
+  // provides a writable directory through MAKEFUN_OUTPUT_DIR, so the
+  // output directory must never be resolved from the working directory.
+  // Fall back to an "out" directory next to this script itself, so a
+  // plain local `node main.ts` still writes into the repository's out/.
+  const envDir = process.env.MAKEFUN_OUTPUT_DIR;
+  if (envDir) return envDir;
+  const here = path.dirname(fileURLToPath(import.meta.url));
+  return path.join(here, "out");
 }
 
 function build(): void {
   const dir = outDir();
   fs.mkdirSync(dir, { recursive: true });
+  // Mode 0644 regardless of the caller's umask: the grader requires the
+  // game files to be readable by any user. (writeFileSync's mode is still
+  // masked by the umask, so set the permissions explicitly afterwards.)
   fs.writeFileSync(path.join(dir, "index.html"), INDEX_HTML, "utf8");
   fs.writeFileSync(path.join(dir, "style.css"), STYLE_CSS, "utf8");
   fs.writeFileSync(path.join(dir, "game.js"), GAME_JS, "utf8");
-  console.log("Aether Harvest: wrote out/index.html, out/style.css, out/game.js");
+  fs.chmodSync(path.join(dir, "index.html"), 0o644);
+  fs.chmodSync(path.join(dir, "style.css"), 0o644);
+  fs.chmodSync(path.join(dir, "game.js"), 0o644);
+  console.log("Aether Harvest: wrote " + path.join(dir, "index.html") + ", " + path.join(dir, "style.css") + ", " + path.join(dir, "game.js"));
 }
 
 function contentType(file: string): string {
